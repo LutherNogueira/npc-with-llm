@@ -21,6 +21,8 @@ var _spots := {}  # id -> {rect, node, outline, pt, en}
 var _hover_tag: PanelContainer
 var _say_tag: PanelContainer
 var _say_serial := 0
+## Shown when the Agent Service is unreachable and the Mock answers instead.
+var _offline_badge: Label
 
 
 func _ready() -> void:
@@ -31,6 +33,9 @@ func _ready() -> void:
 		Audio.play_sfx("fog"))
 	NpcClient.response_received.connect(_on_response)
 	NpcClient.language_changed.connect(_relabel)
+	NpcClient.backend_changed.connect(func(online: bool) -> void:
+		_offline_badge.visible = not online
+		_relabel_offline())
 	_show_language_select()
 
 
@@ -205,9 +210,26 @@ func _build_ui() -> void:
 	gear.position = Vector2(1210, 16)
 	gear.pressed.connect(func() -> void: _settings.toggle())
 	_ui.add_child(gear)
+	_offline_badge = Label.new()
+	_offline_badge.position = Vector2(20, 56)
+	_offline_badge.add_theme_color_override("font_color", Color("ff9f5a"))
+	_offline_badge.add_theme_font_size_override("font_size", 15)
+	_offline_badge.visible = NpcClient.backend_url == ""
+	_ui.add_child(_offline_badge)
+	_relabel_offline()
 	# Added last so it sits above everything; ESC toggles it (see settings_menu.gd).
 	_settings = preload("res://scripts/settings_menu.gd").new()
 	_ui.add_child(_settings)
+	var forget := Button.new()
+	forget.pressed.connect(func() -> void:
+		Audio.play_sfx("click")
+		_greeted = false
+		NpcClient.forget_me())
+	forget.set_meta("pt", "O Guardião esquece o que sabe de mim")
+	forget.set_meta("en", "Make the Keeper forget me")
+	forget.add_to_group("relabel")
+	forget.text = forget.get_meta(NpcClient.language)
+	_settings.add_section("Memória", "Memory", forget)
 
 
 func _show_language_select() -> void:
@@ -234,6 +256,7 @@ func _lang_active() -> bool:
 
 func _choose_language(lang: String) -> void:
 	NpcClient.set_language(lang)
+	NpcClient.warm_up()  # starts the Agent Service in the background if needed
 	_lang_panel.queue_free()
 	_chat.set_labels(lang)
 	_settings.set_labels(lang)
@@ -263,6 +286,14 @@ func _relabel(lang: String) -> void:
 	_chat.set_labels(lang)
 	for b in get_tree().get_nodes_in_group("verb_buttons"):
 		b.text = b.get_meta(lang)
+	for n in get_tree().get_nodes_in_group("relabel"):
+		n.text = n.get_meta(lang)
+	_relabel_offline()
+
+
+func _relabel_offline() -> void:
+	_offline_badge.text = _tr2("Modo offline: Guardião simulado, sem IA (inicie o Agent Service)",
+		"Offline mode: simulated Keeper, no AI (start the Agent Service)")
 
 
 ## Active verb in gold, inactive one muted, so it is clear which one applies.

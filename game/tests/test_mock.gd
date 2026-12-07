@@ -29,6 +29,11 @@ func _init() -> void:
 	r = m.reply("Fale do mercado", "en")
 	_check(r["language"] == "en", "Game Language en: NPC answers in en even to pt input")
 
+	r = m.reply("me fala do click logger", "pt")
+	_check(r["topic"] == "portfolio" and r["speech"].contains("click-logger"), "project name without hyphen is recognized")
+	r = m.reply("What is coin-collector?", "en")
+	_check(r["topic"] == "portfolio" and r["speech"].contains("coin-collector"), "project name with hyphen is recognized")
+
 	r = m.reply("blah", "pt")
 	_check(r["topic"] == "off_topic" and r["gesture"] == "none", "off-topic message")
 

@@ -9,8 +9,8 @@ The project is built in stages, from a plain structured-JSON chatbot up to a too
 | Stage | What it adds | Status |
 |---|---|---|
 | 1. Interface | Godot room, dialogue box, verbs, audio, settings menu, talking to a **Mock** NPC that returns the final JSON contract | ✅ Done |
-| 2. Chatbot | Python Agent Service with a local LLM (Ollama) returning structured JSON, layered safety and evals | ✅ Done (on `dev`) |
-| 3. Agent | Action tools, memory (SQLite), Trust gauge, a Quest with Secrets the NPC reveals only when conditions are met | Planned |
+| 2. Chatbot | Python Agent Service with a local LLM (Ollama) returning structured JSON, layered safety and evals | ✅ Done |
+| 3. Agent | Hand-written tool loop, long-term memory (SQLite): the Keeper remembers who you are between runs | ✅ Done (on `dev`) |
 | 4. Lore RAG | Lore retrieval as one more agent tool (local embeddings + vector store), with cited sources | Planned |
 
 ## Architecture
@@ -25,12 +25,13 @@ Key decisions are recorded as ADRs in [`docs/adr/`](docs/adr):
 - [Separate Python service with a local LLM via Ollama](docs/adr/0001-separate-python-service-with-ollama.md)
 - [The model proposes, the code decides](docs/adr/0002-model-proposes-code-decides.md)
 - [Interface first, with a Mock that honors the schema](docs/adr/0003-interface-first-with-mock.md)
+- [Hand-written two-phase agent loop, with staged memory and code-side hints](docs/adr/0004-hand-written-agent-loop.md)
 
 Domain vocabulary lives in [`GLOSSARY.md`](GLOSSARY.md).
 
 ## JSON contract
 
-Every NPC reply (from the Mock today, from the Agent Service later) follows this shape, validated in [`npc_schema.gd`](game/scripts/npc_schema.gd):
+Every NPC reply (from the Agent Service, or the Mock when offline) follows this shape, validated in [`npc_schema.gd`](game/scripts/npc_schema.gd):
 
 ```json
 {
@@ -55,12 +56,11 @@ Requirements: [Godot 4.7](https://godotengine.org/download), Python 3.11+, and [
 ollama pull qwen2.5:7b-instruct
 ```
 
-1. Start the Agent Service (from `agent/`):
+1. Set up the Agent Service once (from `agent/`):
 
    ```bash
    python -m venv .venv
    .venv/Scripts/python -m pip install -e ".[dev]"
-   .venv/Scripts/python -m uvicorn agent_service.app:app --port 8000
    ```
 
 2. Run the game (or import `game/project.godot` in the editor):
@@ -69,19 +69,40 @@ ollama pull qwen2.5:7b-instruct
    godot --path game
    ```
 
-3. Pick a language, click the Keeper with **Talk to**, and type freely. **Examine** works on the door, book and mirror. Press **Esc** for the settings menu (language and audio).
+   The game starts everything else: if the Agent Service does not answer on `:8000`, the game launches it with the venv's Python, and the service starts Ollama if it is not running. The first reply can take up to a minute while the model loads. When the game closes it stops the service it started; Ollama keeps running. To run the service yourself (e.g. to watch its logs): `.venv/Scripts/python -m uvicorn agent_service.app:app --port 8000`.
 
-If the Agent Service is not running, the game falls back to the local Mock, so it always stays playable.
+3. Pick a language, click the Keeper with **Talk to**, and type freely. **Examine** works on the door, book and mirror. Press **Esc** for the settings menu (language, audio, and making the Keeper forget you). There is no goal to reach: it is a conversation. Tell the Keeper your name and it will remember you next time.
+
+If the Agent Service cannot be started or reached, the game falls back to the local Mock (canned replies, no AI) and shows an "Offline mode" notice, so it always stays playable.
 
 ### Agent Service
 
 | Endpoint | Body | Returns |
 |---|---|---|
 | `GET /health` | | service and Ollama status |
-| `POST /greet` | `{session_id, language}` | the Keeper's introduction |
-| `POST /chat` | `{session_id, message, language}` | one reply in the JSON contract |
+| `POST /greet` | `{player_id, language}` | the Keeper's introduction (by name for a returning Player) |
+| `POST /chat` | `{player_id, message, language}` | one reply in the JSON contract |
+| `POST /forget` | `{player_id}` | erases what the Keeper remembers about the Player |
 
-Each turn: deterministic input checks → model call with Ollama structured outputs (`format` = the reply's JSON schema) → Pydantic validation, with one retry on invalid JSON or wrong language → output checks → JSON Lines log in `agent/logs/turns.jsonl`. The last 10 exchanges per session are resent as context. What the Keeper knows about the author lives in [`agent/persona/facts.md`](agent/persona/facts.md).
+Each turn (see [ADR 0004](docs/adr/0004-hand-written-agent-loop.md)):
+
+1. Deterministic input checks.
+2. **Tool phase:** the model may call `remember` (name, role, interest, goal), up to 3 steps. The code validates each call and works on a staged copy of the Player's memory. An explicitly stated name ("my name is Ana") is stored by the code itself. A misspelled project name ("clock logger") gets a Hint with the real name.
+3. **Reply phase:** Ollama structured outputs (`format` = the reply's JSON schema) and Pydantic validation, with one retry on invalid JSON or wrong language.
+4. Output checks.
+5. Commit to SQLite (`agent/data/memory.sqlite3`).
+6. JSON Lines log, with the tool calls, in `agent/logs/turns.jsonl`.
+
+A blocked reply undoes the turn's tool effects. The last 10 exchanges are resent as short-term memory. Long-term memory survives restarts. What the Keeper knows about the author lives in [`agent/persona/facts.md`](agent/persona/facts.md).
+
+The Keeper never reads LinkedIn live (it needs a login and has no public profile API). To refresh the career facts, download LinkedIn's official export (Settings → Data privacy → Get a copy of your data) and import it (from `agent/`):
+
+```bash
+.venv/Scripts/python -m agent_service.linkedin_import path/to/export.zip --dry-run   # preview
+.venv/Scripts/python -m agent_service.linkedin_import path/to/export.zip             # update facts.md
+```
+
+It reads only the headline, summary, positions, education and skills, and rewrites only the block between the `linkedin` markers in `facts.md`. The Keeper uses it from the next turn on.
 
 Safety has four layers: limits in the system prompt, the model's own `topic`/`safe` fields, rule-based checks on input and output (sensitive topics, prompt injection, a canary that detects prompt leaks), and adversarial evals.
 
@@ -91,15 +112,21 @@ Safety has four layers: limits in the system prompt, the model's own `topic`/`sa
 # Agent Service unit tests (fake model, no Ollama needed)
 cd agent && .venv/Scripts/python -m pytest
 
-# Evals against the real model: 20 cases x 3 runs (schema, language, safety, injection, no invention)
+# Evals against the real model: 27 cases x 3 runs (schema, language, safety, injection, no invention, accuracy, scope)
 agent/.venv/Scripts/python evals/run_evals.py --repeat 3
+
+# Agent evals: multi-turn scenarios (remember tool, greeting by name on a new run, follow-up answers)
+agent/.venv/Scripts/python evals/run_agent_evals.py --repeat 3
 
 # Godot: Mock and schema unit tests, then a smoke test of the full flow
 godot --headless --path game --script res://tests/test_mock.gd
 godot --headless --path game res://tests/smoke.tscn        # set NPC_SMOKE_BACKEND=1 to use the service
 ```
 
-Latest eval run (qwen2.5:7b-instruct on an RTX 2060 Super): 59/60 runs passed, median latency 2.1 s. The remaining failure is an occasional over-refusal of a harmless question about the author's background.
+Latest runs (qwen2.5:7b-instruct on an RTX 2060 Super):
+
+- Single-turn evals: 81/81 runs passed (27 cases x 3, covering factual accuracy with no "AI is a spell" answers, clear out-of-scope replies and misspelled project names), median latency 3.1 s per turn.
+- Agent scenarios: 15/15 runs passed (5 multi-turn scenarios x 3: remember tool, greeting by name on a new run, follow-ups), median 9.4 s per scenario.
 
 ## Audio
 
@@ -118,10 +145,10 @@ game/            Godot project
   tests/         headless tests
   audio/         generated SFX and music
 agent/           Agent Service (FastAPI + Ollama)
-  agent_service/ API, turn logic, schema, safety, persona, LLM client
+  agent_service/ API, agent loop, tools, memory, schema, safety, persona, LLM client
   persona/       the Keeper's instructions and facts about the author
   tests/         unit tests with a fake model
-evals/           eval cases and runner
+evals/           eval cases, agent scenarios and runners
 tools/           audio generator
 docs/adr/        architecture decision records
 GLOSSARY.md      domain vocabulary

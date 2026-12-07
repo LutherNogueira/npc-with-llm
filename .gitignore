@@ -7,3 +7,4 @@ agent/logs/
 evals/results/
 *.egg-info/
 .pytest_cache/
+agent/data/

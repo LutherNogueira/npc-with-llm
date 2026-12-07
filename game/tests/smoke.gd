@@ -57,6 +57,8 @@ func _ready() -> void:
 	ok = ok and main._say_tag.visible and main._say_tag.position.y < 470.0
 	await _shot("npc_shot_say.png")
 
+	ok = ok and main._offline_badge.visible == (not use_backend or NpcClient.using_mock)
+
 	var previous: float = Audio.volumes["Music"]
 	Audio.set_volume("Music", 0.3)
 	ok = ok and AudioServer.get_bus_index("Voice") != -1

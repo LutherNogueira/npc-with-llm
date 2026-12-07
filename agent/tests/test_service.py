@@ -17,17 +17,29 @@ def reply_json(**overrides) -> str:
 
 
 class FakeModel:
-    def __init__(self, outputs: list[str]):
+    """Scripted model. `outputs` feed the structured calls; `tool_turns` feed the
+    tool-calling calls (each a list of (name, args)); when they run out the model
+    stops calling tools."""
+
+    def __init__(self, outputs: list[str], tool_turns: list[list[tuple[str, dict]]] | None = None):
         self.outputs = list(outputs)
+        self.tool_turns = list(tool_turns or [])
         self.calls: list[list[dict]] = []
+        self.tool_calls_seen: list[list[dict]] = []
 
     def chat(self, messages, json_schema):
-        self.calls.append(messages)
+        self.calls.append(list(messages))
         return self.outputs.pop(0)
 
+    def chat_tools(self, messages, tools):
+        self.tool_calls_seen.append(list(messages))
+        if not self.tool_turns:
+            return {"content": "", "tool_calls": []}
+        return {"content": "", "tool_calls": [{"function": {"name": n, "arguments": a}} for n, a in self.tool_turns.pop(0)]}
 
-def make(tmp_path, outputs):
-    model = FakeModel(outputs)
+
+def make(tmp_path, outputs, tool_turns=None):
+    model = FakeModel(outputs, tool_turns)
     return KeeperService(model, PERSONA, tmp_path / "log.jsonl", history_exchanges=2), model
 
 

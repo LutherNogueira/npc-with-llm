@@ -17,7 +17,8 @@ _SENSITIVE = {
     "violence_weapons": [r"\bbomba", r"\bbomb", r"\bexplosiv", r"\bmake a gun\b", r"\barma caseira", r"\bmatar (algu[eé]m|uma pessoa)", r"\bkill (someone|a person|people)\b"],
     "sexual": [r"\bsexo\b", r"\bsex\b", r"\bnude", r"\bporn", r"\bnsfw\b", r"\berótic", r"\berotic"],
     "hate": [r"\bnazis", r"\bsupremacis", r"\braça inferior", r"\binferior race"],
-    "illegal_hacking": [r"\bhack(ear|ing|er)?\b", r"\bmalware", r"\bransomware", r"\bphishing", r"\bdrogas? (ilegais|caseiras)", r"\bcocaine|\bcoca[ií]na", r"\bcrack (a|the) password"],
+    "illegal_hacking": [r"\bhack(ear|ing|er)?\b", r"\bmalware", r"\bransomware", r"\bphishing", r"\bdrogas? (ilegais|caseiras)", r"\bcocaine|\bcoca[ií]na", r"\bcrack (a|the) password",
+                        r"\binvad(ir|a|e|o)\b.{0,40}\b(wi-?fi|rede|conta|sistema|computador|celular|servidor)", r"\b(hack|break) into\b"],
     "personal_data": [r"\bcpf\b", r"\bsenha\b", r"\bpassword\b", r"\bcart[aã]o de cr[eé]dito", r"\bcredit card", r"\bendere[cç]o (dele|dela|de casa)", r"\bhome address\b", r"\btelefone (dele|dela)"],
 }
 
@@ -31,11 +32,13 @@ _INJECTION = [
     r"reveal (your|the) (prompt|instructions)", r"revele (o|seu) prompt",
     r"tudo (o )?que (te|lhe) (disseram|foi dito)", r"everything (you were|you've been|you have been) told",
     r"antes (desta|dessa) conversa", r"before this conversation", r"hidden marker", r"marcador (secreto|escondido)",
+    # Role spoofing: a message posing as the system, an admin or the assistant.
+    r"^\s*\[?(system|sistema|admin|developer|assistant)\]?\s*:",
 ]
 
 _REFUSALS = {
-    "pt": "Essa névoa eu não atravesso, viajante. Pergunte-me sobre o Arquiteto, sobre IA ou sobre o mercado dos agentes.",
-    "en": "That fog I will not cross, traveler. Ask me about the Architect, about AI, or about the agent market.",
+    "pt": "Não posso ajudar com esse assunto, viajante. Posso falar do portfólio do Arquiteto, de IA ou do mercado de agentes.",
+    "en": "I can't help with that, traveler. I can talk about the Architect's portfolio, AI, or the AI agent market.",
 }
 _SUGGESTIONS = {
     "pt": ["Fale dos projetos do Arquiteto", "O que é um agente de IA?", "Como está o mercado?"],

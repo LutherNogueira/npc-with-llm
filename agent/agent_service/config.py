@@ -15,6 +15,7 @@ class Settings:
     history_exchanges: int = field(default_factory=lambda: int(os.getenv("NPC_HISTORY", "10")))
     request_timeout_s: float = field(default_factory=lambda: float(os.getenv("NPC_TIMEOUT", "120")))
     log_path: Path = field(default_factory=lambda: Path(os.getenv("NPC_LOG", str(AGENT_DIR / "logs" / "turns.jsonl"))))
+    db_path: Path = field(default_factory=lambda: Path(os.getenv("NPC_DB", str(AGENT_DIR / "data" / "memory.sqlite3"))))
     persona_dir: Path = AGENT_DIR / "persona"
 
 

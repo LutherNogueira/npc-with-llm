@@ -1,7 +1,7 @@
 [project]
 name = "agent-service"
-version = "0.2.0"
-description = "Agent Service for the NPC with LLM game: the Keeper's brain (Stage 2: structured-JSON chatbot)."
+version = "0.3.0"
+description = "Agent Service for the NPC with LLM game: the Keeper's brain (Stage 3: agent with tools and memory)."
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",

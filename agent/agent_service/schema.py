@@ -28,12 +28,20 @@ def ollama_format() -> dict:
     return NpcReply.model_json_schema()
 
 
+def player_id_field():
+    return Field(min_length=1, max_length=64, description="Stable per-player id, kept by the game across runs.")
+
+
 class ChatRequest(BaseModel):
-    session_id: str = Field(min_length=1, max_length=64)
+    player_id: str = player_id_field()
     message: str = Field(min_length=1, max_length=1000)
     language: Language
 
 
 class GreetRequest(BaseModel):
-    session_id: str = Field(min_length=1, max_length=64)
+    player_id: str = player_id_field()
     language: Language
+
+
+class PlayerRequest(BaseModel):
+    player_id: str = player_id_field()

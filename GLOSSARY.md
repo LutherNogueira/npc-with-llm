@@ -24,19 +24,19 @@ _Avoid_: Knowledge base, documents
 The language (Portuguese or English) chosen in the menu; it alone decides which language the NPC speaks, whatever language the Player writes in.
 _Avoid_: Locale, idiom, player language
 
-### Quest
+### Agent
 
-**Quest**:
-The Player's short goal: uncover the NPC's Secrets by talking to it.
-_Avoid_: Mission, challenge
+**Tool**:
+An action the NPC may propose (today: remember); the code validates and executes it, or refuses it.
+_Avoid_: Function, skill, command
 
-**Secret**:
-A piece of portfolio information (projects, stack, market vision) the NPC only reveals once its conditions are met.
-_Avoid_: Easter egg, unlock
+**Memory**:
+What the NPC keeps about the Player. Short-term: the recent conversation, in RAM. Long-term: facts the Player told (e.g. name, role, interests), in SQLite, kept across runs of the game.
+_Avoid_: Context, history (for long-term memory)
 
-**Trust**:
-A 0-100 gauge the NPC keeps about the Player; it rises with relevant, polite interaction, drops with provocation or jailbreak attempts, and unlocks Secrets past a threshold.
-_Avoid_: Affinity, reputation
+**Hint**:
+A one-line note the code adds to the Player's message when it spots an obvious cue (e.g. a misspelled project name), so the NPC answers accurately. It never changes any state by itself.
+_Avoid_: Prompt injection, override
 
 ### Project structure
 

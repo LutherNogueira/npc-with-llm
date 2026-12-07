@@ -1,0 +1,5 @@
+{"id": "memory-returning-pt", "language": "pt", "turns": ["Oi, meu nome é Leo e eu gosto de agentes de IA."], "regreet": true, "expect": {"greet_any": ["leo"]}}
+{"id": "memory-returning-en", "language": "en", "turns": ["Hello! Call me Sam, I'm here to learn about the Architect."], "regreet": true, "expect": {"greet_any": ["sam"]}}
+{"id": "memory-tool-en", "language": "en", "turns": ["I'm a data engineer and I love building pipelines with Godot games."], "expect": {"facts_any": ["role", "interest", "goal"]}}
+{"id": "followup-pt", "language": "pt", "turns": ["Quais projetos o Arquiteto fez?", "Qual deles registra os cliques do jogador?"], "expect": {"speech_any": ["click-logger"]}}
+{"id": "followup-typo-en", "language": "en", "turns": ["What is the coin colector project?", "And how is it different from click-logger?"], "expect": {"speech_any": ["coin-collector"], "speech_none": ["colector"]}}
