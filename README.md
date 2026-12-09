@@ -1,157 +1,86 @@
 # NPC with LLM
 
-A LucasArts-style point-and-click game in Godot whose NPC, a mysterious hooded Keeper, is powered by a local LLM. The Keeper talks about the author's portfolio, AI and the agent market in a fantasy tone.
-
-The project is built in stages, from a plain structured-JSON chatbot up to a tool-using agent with memory and RAG over the game's lore. It doubles as a hands-on path into AI agent engineering.
-
-## Roadmap
+A point-and-click game in Godot. Its NPC, a hooded Keeper, runs on a local LLM and talks about the author's portfolio, AI and the agent market, in a fantasy tone but with accurate facts. It is built in stages, as a hands-on path into AI agent engineering.
 
 | Stage | What it adds | Status |
 |---|---|---|
-| 1. Interface | Godot room, dialogue box, verbs, audio, settings menu, talking to a **Mock** NPC that returns the final JSON contract | ✅ Done |
-| 2. Chatbot | Python Agent Service with a local LLM (Ollama) returning structured JSON, layered safety and evals | ✅ Done |
-| 3. Agent | Hand-written tool loop, long-term memory (SQLite): the Keeper remembers who you are between runs | ✅ Done (on `dev`) |
-| 4. Lore RAG | Lore retrieval as one more agent tool (local embeddings + vector store), with cited sources | Planned |
-
-## Architecture
+| 1. Interface | Godot room, dialogue, verbs, audio, settings; a **Mock** NPC that follows the final JSON contract | ✅ |
+| 2. Chatbot | Python Agent Service + Ollama: structured JSON, layered safety, evals | ✅ |
+| 3. Agent | Hand-written tool loop, long-term memory in SQLite (the Keeper remembers you) | ✅ on `dev` |
+| 4. Lore RAG | Lore retrieval as an agent tool, with cited sources | Planned |
 
 ```
-Godot 4 game (GDScript)  ──HTTP/JSON──▶  Agent Service (Python, FastAPI)  ──▶  Ollama (local LLM)
-     presentation only                     prompts, tools, memory, RAG
+Godot game (GDScript)  ──HTTP/JSON──▶  Agent Service (FastAPI)  ──▶  Ollama (qwen2.5:7b-instruct)
+  presentation only                    prompts, tools, memory, safety
 ```
 
-Key decisions are recorded as ADRs in [`docs/adr/`](docs/adr):
-
-- [Separate Python service with a local LLM via Ollama](docs/adr/0001-separate-python-service-with-ollama.md)
-- [The model proposes, the code decides](docs/adr/0002-model-proposes-code-decides.md)
-- [Interface first, with a Mock that honors the schema](docs/adr/0003-interface-first-with-mock.md)
-- [Hand-written two-phase agent loop, with staged memory and code-side hints](docs/adr/0004-hand-written-agent-loop.md)
-
-Domain vocabulary lives in [`GLOSSARY.md`](GLOSSARY.md).
-
-## JSON contract
-
-Every NPC reply (from the Agent Service, or the Mock when offline) follows this shape, validated in [`npc_schema.gd`](game/scripts/npc_schema.gd):
-
-```json
-{
-  "speech": "What the Keeper says",
-  "language": "pt | en",
-  "emotion": "neutral | mysterious | amused | annoyed | curious",
-  "gesture": "none | wave | whisper | laugh | vanish",
-  "topic": "portfolio | ai | market | world | off_topic | sensitive",
-  "safe": true,
-  "awaiting": "none | confirmation | free_answer | riddle",
-  "suggestions": ["up to 3 short replies"]
-}
-```
-
-The NPC always answers in the **Game Language** chosen in the menu (Portuguese or English), whatever language the player types in.
+Design decisions are recorded in [`docs/adr/`](docs/adr), and the vocabulary in [`GLOSSARY.md`](GLOSSARY.md).
 
 ## Running
 
-Requirements: [Godot 4.7](https://godotengine.org/download), Python 3.11+, and [Ollama](https://ollama.com) with the model pulled:
+You need [Godot 4.7](https://godotengine.org/download), Python 3.11+ and [Ollama](https://ollama.com).
 
 ```bash
 ollama pull qwen2.5:7b-instruct
+cd agent && python -m venv .venv && .venv/Scripts/python -m pip install -e ".[dev]"
+godot --path game
 ```
 
-1. Set up the Agent Service once (from `agent/`):
+The game starts the Agent Service, and the service starts Ollama. The first reply can take up to a minute while the model loads. If the service can't be reached, the game falls back to the Mock and shows "Offline mode".
 
-   ```bash
-   python -m venv .venv
-   .venv/Scripts/python -m pip install -e ".[dev]"
-   ```
+How to play: pick a language, click the Keeper with **Talk to**, and type freely. There is no goal. Tell the Keeper your name and it remembers you next time. **Esc** opens the settings (language, audio, forget me).
 
-2. Run the game (or import `game/project.godot` in the editor):
+## How a turn works
 
-   ```bash
-   godot --path game
-   ```
+`POST /chat {player_id, message, language}` returns one reply in this contract (the NPC always speaks the menu's Game Language):
 
-   The game starts everything else: if the Agent Service does not answer on `:8000`, the game launches it with the venv's Python, and the service starts Ollama if it is not running. The first reply can take up to a minute while the model loads. When the game closes it stops the service it started; Ollama keeps running. To run the service yourself (e.g. to watch its logs): `.venv/Scripts/python -m uvicorn agent_service.app:app --port 8000`.
+```json
+{"speech": "...", "language": "pt|en", "emotion": "neutral|mysterious|amused|annoyed|curious",
+ "gesture": "none|wave|whisper|laugh|vanish", "topic": "portfolio|ai|market|world|off_topic|sensitive",
+ "safe": true, "awaiting": "none|confirmation|free_answer|riddle", "suggestions": ["..."]}
+```
 
-3. Pick a language, click the Keeper with **Talk to**, and type freely. **Examine** works on the door, book and mirror. Press **Esc** for the settings menu (language, audio, and making the Keeper forget you). There is no goal to reach: it is a conversation. Tell the Keeper your name and it will remember you next time.
+1. Input safety checks (sensitive topics, prompt injection, role spoofing).
+2. **Tool phase:** the model may call `remember` on a staged copy of the Player's memory.
+3. **Reply phase:** Ollama structured output and Pydantic validation, with one retry.
+4. Output safety checks. A blocked reply undoes the turn's tool effects.
+5. Commit to SQLite, then log to `agent/logs/turns.jsonl`.
 
-If the Agent Service cannot be started or reached, the game falls back to the local Mock (canned replies, no AI) and shows an "Offline mode" notice, so it always stays playable.
+The full design is in [ADR 0004](docs/adr/0004-hand-written-agent-loop.md). Other endpoints: `GET /health`, `POST /greet`, `POST /forget`.
 
-### Agent Service
+## The author's facts
 
-| Endpoint | Body | Returns |
-|---|---|---|
-| `GET /health` | | service and Ollama status |
-| `POST /greet` | `{player_id, language}` | the Keeper's introduction (by name for a returning Player) |
-| `POST /chat` | `{player_id, message, language}` | one reply in the JSON contract |
-| `POST /forget` | `{player_id}` | erases what the Keeper remembers about the Player |
-
-Each turn (see [ADR 0004](docs/adr/0004-hand-written-agent-loop.md)):
-
-1. Deterministic input checks.
-2. **Tool phase:** the model may call `remember` (name, role, interest, goal), up to 3 steps. The code validates each call and works on a staged copy of the Player's memory. An explicitly stated name ("my name is Ana") is stored by the code itself. A misspelled project name ("clock logger") gets a Hint with the real name.
-3. **Reply phase:** Ollama structured outputs (`format` = the reply's JSON schema) and Pydantic validation, with one retry on invalid JSON or wrong language.
-4. Output checks.
-5. Commit to SQLite (`agent/data/memory.sqlite3`).
-6. JSON Lines log, with the tool calls, in `agent/logs/turns.jsonl`.
-
-A blocked reply undoes the turn's tool effects. The last 10 exchanges are resent as short-term memory. Long-term memory survives restarts. What the Keeper knows about the author lives in [`agent/persona/facts.md`](agent/persona/facts.md).
-
-The Keeper never reads LinkedIn live (it needs a login and has no public profile API). To refresh the career facts, download LinkedIn's official export (Settings → Data privacy → Get a copy of your data) and import it (from `agent/`):
+Everything the Keeper knows about the author is in [`agent/persona/facts.md`](agent/persona/facts.md). LinkedIn isn't read live. To refresh it, download LinkedIn's export (Settings → Data privacy → Get a copy of your data), then run this from `agent/`:
 
 ```bash
-.venv/Scripts/python -m agent_service.linkedin_import path/to/export.zip --dry-run   # preview
-.venv/Scripts/python -m agent_service.linkedin_import path/to/export.zip             # update facts.md
+.venv/Scripts/python -m agent_service.linkedin_import path/to/export.zip [--dry-run]
 ```
 
-It reads only the headline, summary, positions, education and skills, and rewrites only the block between the `linkedin` markers in `facts.md`. The Keeper uses it from the next turn on.
-
-Safety has four layers: limits in the system prompt, the model's own `topic`/`safe` fields, rule-based checks on input and output (sensitive topics, prompt injection, a canary that detects prompt leaks), and adversarial evals.
+This reads only the headline, summary, positions, education and skills, and rewrites only the `linkedin` block.
 
 ## Tests and evals
 
 ```bash
-# Agent Service unit tests (fake model, no Ollama needed)
-cd agent && .venv/Scripts/python -m pytest
-
-# Evals against the real model: 27 cases x 3 runs (schema, language, safety, injection, no invention, accuracy, scope)
-agent/.venv/Scripts/python evals/run_evals.py --repeat 3
-
-# Agent evals: multi-turn scenarios (remember tool, greeting by name on a new run, follow-up answers)
-agent/.venv/Scripts/python evals/run_agent_evals.py --repeat 3
-
-# Godot: Mock and schema unit tests, then a smoke test of the full flow
-godot --headless --path game --script res://tests/test_mock.gd
-godot --headless --path game res://tests/smoke.tscn        # set NPC_SMOKE_BACKEND=1 to use the service
+cd agent && .venv/Scripts/python -m pytest                            # unit tests, fake model
+agent/.venv/Scripts/python evals/run_evals.py --repeat 3              # 27 single-turn cases, real model
+agent/.venv/Scripts/python evals/run_agent_evals.py --repeat 3        # multi-turn agent scenarios
+godot --headless --path game --script res://tests/test_mock.gd        # Mock + schema
+godot --headless --path game res://tests/smoke.tscn                   # full flow (NPC_SMOKE_BACKEND=1 for the service)
 ```
 
-Latest runs (qwen2.5:7b-instruct on an RTX 2060 Super):
+Latest runs on an RTX 2060 Super:
 
-- Single-turn evals: 81/81 runs passed (27 cases x 3, covering factual accuracy with no "AI is a spell" answers, clear out-of-scope replies and misspelled project names), median latency 3.1 s per turn.
-- Agent scenarios: 15/15 runs passed (5 multi-turn scenarios x 3: remember tool, greeting by name on a new run, follow-ups), median 9.4 s per scenario.
+- single-turn evals: 81/81, median 3.1 s per turn;
+- agent scenarios: 15/15, median 9.4 s.
 
-## Audio
-
-All sound effects and music are synthesized by [`tools/gen_audio.py`](tools/gen_audio.py) (pure Python, no third-party assets). To regenerate them:
-
-```bash
-python tools/gen_audio.py
-```
-
-## Project layout
+## Layout
 
 ```
-game/            Godot project
-  scenes/        main room, chat box
-  scripts/       room, NPC client, Mock, schema, puppet, audio, settings
-  tests/         headless tests
-  audio/         generated SFX and music
-agent/           Agent Service (FastAPI + Ollama)
-  agent_service/ API, agent loop, tools, memory, schema, safety, persona, LLM client
-  persona/       the Keeper's instructions and facts about the author
-  tests/         unit tests with a fake model
-evals/           eval cases, agent scenarios and runners
-tools/           audio generator
-docs/adr/        architecture decision records
-GLOSSARY.md      domain vocabulary
+game/     Godot project (scenes, scripts, tests, generated audio)
+agent/    Agent Service: agent_service/ code, persona/ prompt + facts, tests/
+evals/    eval cases, agent scenarios, runners
+tools/    audio generator (all sounds synthesized, no third-party assets)
+docs/adr/ architecture decision records
 ```
 
-Art is placeholder (a code-drawn cut-out puppet and room) until final assets are chosen.
+Art is a placeholder: a code-drawn puppet and room.
